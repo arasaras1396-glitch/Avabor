@@ -1,5 +1,5 @@
-const CACHE_NAME = 'avabor-offline-1796233381272';
-const PRECACHE_URLS = ["./","./apple-touch-icon.png","./assets/index-BJFO71CM.css","./assets/index-BkAV0LOy.js","./icon.svg","./index.html","./manifest.webmanifest","./pwa-192x192.png","./pwa-512x512.png","./pwa-maskable-512x512.png"];
+const CACHE_NAME = 'avabor-offline-1796250275594';
+const PRECACHE_URLS = ["./","./apple-touch-icon.png","./assets/index-CI_wKzyI.css","./assets/index-DQKd9q0E.js","./icon.svg","./index.html","./manifest.webmanifest","./pwa-192x192.png","./pwa-512x512.png","./pwa-maskable-512x512.png"];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
