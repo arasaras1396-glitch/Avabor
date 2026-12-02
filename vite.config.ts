@@ -27,6 +27,41 @@ export default defineConfig(() => {
           }
         },
       },
+      {
+        name: 'pwa-precache-manifest',
+        apply: 'build',
+        closeBundle(error?: Error): void {
+          if (error) return;
+          const distDir = path.resolve(__dirname, 'dist');
+          const swPath = path.resolve(distDir, 'sw.js');
+          if (!fs.existsSync(distDir) || !fs.existsSync(swPath)) return;
+
+          const files: string[] = ['./'];
+          const walk = (dir: string) => {
+            for (const entry of fs.readdirSync(dir, {withFileTypes: true})) {
+              const full = path.join(dir, entry.name);
+              if (entry.isDirectory()) {
+                walk(full);
+              } else {
+                const rel = path.relative(distDir, full).replace(/\\/g, '/');
+                if (rel !== 'sw.js') {
+                  files.push(`./${rel}`);
+                }
+              }
+            }
+          };
+          walk(distDir);
+
+          const swContent = fs
+            .readFileSync(swPath, 'utf8')
+            .replace('avabor-offline-v1', `avabor-offline-${Date.now()}`)
+            .replace(
+              /\/\*__PRECACHE_URLS__\*\/\s*\[[^\]]*\]/,
+              JSON.stringify(files),
+            );
+          fs.writeFileSync(swPath, swContent, 'utf8');
+        },
+      },
     ],
     resolve: {
       alias: {

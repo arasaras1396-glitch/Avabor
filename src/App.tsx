@@ -1,7 +1,9 @@
 import {useEffect, useRef, useState} from 'react';
 import {ImagePlus, Moon, Scissors, Sun} from 'lucide-react';
 import {ExportsList} from './components/ExportsList';
+import {OfflineIndicator} from './components/OfflineIndicator';
 import {PhotoClipWorkspace} from './components/PhotoClipWorkspace';
+import {PWAInstallButton} from './components/PWAInstallButton';
 import {StudioGuide} from './components/StudioGuide';
 import {TopBar} from './components/TopBar';
 import {VideoWorkspace} from './components/VideoWorkspace';
@@ -131,23 +133,27 @@ export default function App() {
             </button>
           </div>
 
-          <button
-            type="button"
-            onClick={() => setIsDark((prev) => !prev)}
-            className="inline-flex items-center gap-2 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-100 dark:border-slate-800 dark:bg-[#131720] dark:text-slate-300 dark:hover:bg-[#1C2230] cursor-pointer"
-          >
-            {isDark ? (
-              <>
-                <Sun className="h-4 w-4 text-amber-400" aria-hidden="true" />
-                <span>حالت روشن</span>
-              </>
-            ) : (
-              <>
-                <Moon className="h-4 w-4 text-slate-600" aria-hidden="true" />
-                <span>حالت تاریک</span>
-              </>
-            )}
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <PWAInstallButton />
+
+            <button
+              type="button"
+              onClick={() => setIsDark((prev) => !prev)}
+              className="inline-flex items-center gap-2 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-100 dark:border-slate-800 dark:bg-[#131720] dark:text-slate-300 dark:hover:bg-[#1C2230] cursor-pointer"
+            >
+              {isDark ? (
+                <>
+                  <Sun className="h-4 w-4 text-amber-400" aria-hidden="true" />
+                  <span>حالت روشن</span>
+                </>
+              ) : (
+                <>
+                  <Moon className="h-4 w-4 text-slate-600" aria-hidden="true" />
+                  <span>حالت تاریک</span>
+                </>
+              )}
+            </button>
+          </div>
         </div>
 
         {/* Active Studio Workspace */}
@@ -180,6 +186,8 @@ export default function App() {
         {/* Editorial Guide */}
         <StudioGuide />
       </main>
+
+      <OfflineIndicator />
     </div>
   );
 }
