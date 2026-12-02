@@ -1,5 +1,7 @@
-import {Download, Film, ImagePlus, Music, Trash2} from 'lucide-react';
+import {useState} from 'react';
+import {Check, Download, Film, ImagePlus, Music, Share2, Trash2} from 'lucide-react';
 import type {ExportedClip} from '../types/media';
+import {canShareFiles, downloadClipFile, shareClipFile} from '../utils/downloadFile';
 import {formatBytes, formatTimecode} from '../utils/timecode';
 
 interface ExportsListProps {
@@ -22,6 +24,49 @@ function getFormatLabel(format: ExportedClip['format']): string {
 }
 
 export function ExportsList({clips, onDelete, onClearAll, onUseInPhotoClip}: ExportsListProps) {
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [downloadedId, setDownloadedId] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<{type: 'ok' | 'err'; text: string} | null>(null);
+  const showShareButton = canShareFiles();
+
+  const handleDownload = async (clip: ExportedClip, downloadName: string) => {
+    setBusyId(clip.id);
+    setFeedback(null);
+    try {
+      const res = await downloadClipFile(clip.blob, downloadName);
+      setDownloadedId(clip.id);
+      setFeedback({type: 'ok', text: res.message});
+      setTimeout(() => {
+        setDownloadedId((prev) => (prev === clip.id ? null : prev));
+      }, 2500);
+    } catch (err) {
+      setFeedback({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'خطا در دانلود فایل',
+      });
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleShare = async (clip: ExportedClip, downloadName: string) => {
+    setBusyId(clip.id);
+    setFeedback(null);
+    try {
+      const res = await shareClipFile(clip.blob, downloadName);
+      setFeedback({type: 'ok', text: res.message});
+    } catch (err) {
+      if ((err as Error)?.name !== 'AbortError') {
+        setFeedback({
+          type: 'err',
+          text: err instanceof Error ? err.message : 'امکان اشتراک‌گذاری فایل در این مرورگر نیست.',
+        });
+      }
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   return (
     <section
       id="exports"
@@ -48,6 +93,18 @@ export function ExportsList({clips, onDelete, onClearAll, onUseInPhotoClip}: Exp
         )}
       </div>
 
+      {feedback && (
+        <div
+          className={`border-b px-5 py-2.5 text-xs ${
+            feedback.type === 'ok'
+              ? 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900/50 dark:bg-emerald-950/30 dark:text-emerald-300'
+              : 'border-red-200 bg-red-50 text-red-700 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-300'
+          }`}
+        >
+          {feedback.text}
+        </div>
+      )}
+
       {clips.length === 0 ? (
         <div className="px-5 py-12 text-center">
           <p className="text-sm font-medium text-slate-700 dark:text-slate-300">
@@ -62,6 +119,8 @@ export function ExportsList({clips, onDelete, onClearAll, onUseInPhotoClip}: Exp
           {clips.map((clip) => {
             const ext = getFileExtension(clip.format);
             const downloadName = `${clip.title}.${ext}`;
+            const isBusy = busyId === clip.id;
+            const isDone = downloadedId === clip.id;
             return (
               <div
                 key={clip.id}
@@ -132,14 +191,36 @@ export function ExportsList({clips, onDelete, onClearAll, onUseInPhotoClip}: Exp
                       <span>استفاده در کلیپ عکس</span>
                     </button>
                   )}
-                  <a
-                    href={clip.url}
-                    download={downloadName}
-                    className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-950 dark:hover:bg-white"
+                  <button
+                    type="button"
+                    disabled={isBusy}
+                    onClick={() => handleDownload(clip, downloadName)}
+                    className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-amber-500 px-3.5 py-2 text-xs font-bold text-slate-950 transition-colors hover:bg-amber-400 disabled:opacity-60 cursor-pointer"
                   >
-                    <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>دانلود</span>
-                  </a>
+                    {isDone ? (
+                      <>
+                        <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>ذخیره شد</span>
+                      </>
+                    ) : (
+                      <>
+                        <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>{isBusy ? 'در حال ذخیره...' : 'دانلود'}</span>
+                      </>
+                    )}
+                  </button>
+                  {showShareButton && (
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => handleShare(clip, downloadName)}
+                      title="اشتراک‌گذاری یا ذخیره فایل"
+                      aria-label={`اشتراک‌گذاری ${downloadName}`}
+                      className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-700 transition-colors hover:border-amber-500 hover:text-amber-600 dark:border-slate-700 dark:bg-[#1C2230] dark:text-slate-200 dark:hover:border-amber-500 dark:hover:text-amber-400 cursor-pointer"
+                    >
+                      <Share2 className="h-4 w-4" aria-hidden="true" />
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => onDelete(clip.id)}
