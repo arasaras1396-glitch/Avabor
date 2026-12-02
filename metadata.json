@@ -1,0 +1,6 @@
+{
+  "name": "آوا بُر — برش فایل تصویری و استخراج صوت",
+  "description": "برنامه برش دقیق فایل‌های تصویری و تبدیل قسمت برش داده‌شده به فایل صوتی با کیفیت استودیویی (MP3 و WAV) در مرورگر.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
