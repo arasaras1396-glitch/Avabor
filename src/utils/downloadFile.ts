@@ -1,3 +1,6 @@
+import {Capacitor} from '@capacitor/core';
+import {Directory, Filesystem} from '@capacitor/filesystem';
+import {Share} from '@capacitor/share';
 import type {AndroidBaseDirectory, SaveLocationConfig} from './storagePreferences';
 
 export interface DownloadResult {
@@ -10,25 +13,6 @@ export interface DownloadResult {
     | 'browser'
     | 'web-share';
   message: string;
-}
-
-interface CapacitorGlobal {
-  isNativePlatform?: () => boolean;
-  Plugins?: {
-    Filesystem?: {
-      checkPermissions?: () => Promise<{publicStorage?: string}>;
-      requestPermissions?: () => Promise<{publicStorage?: string}>;
-      writeFile: (opts: {
-        path: string;
-        data: string;
-        directory: string;
-        recursive?: boolean;
-      }) => Promise<{uri: string}>;
-    };
-    Share?: {
-      share: (opts: {title?: string; text?: string; url?: string}) => Promise<void>;
-    };
-  };
 }
 
 function blobToBase64(blob: Blob): Promise<string> {
@@ -60,39 +44,39 @@ function resolveAndroidTarget(
   base: AndroidBaseDirectory,
   subfolder: string,
   filename: string,
-): {directory: string; path: string; displayPath: string} {
+): {directory: Directory; path: string; displayPath: string} {
   const cleanSub = sanitizeSubfolder(subfolder);
   const rel = cleanSub ? `${cleanSub}/${filename}` : filename;
 
   switch (base) {
     case 'downloads':
       return {
-        directory: 'EXTERNAL_STORAGE',
+        directory: Directory.ExternalStorage,
         path: `Download/${rel}`,
         displayPath: `Download/${rel}`,
       };
     case 'music':
       return {
-        directory: 'EXTERNAL_STORAGE',
+        directory: Directory.ExternalStorage,
         path: `Music/${rel}`,
         displayPath: `Music/${rel}`,
       };
     case 'movies':
       return {
-        directory: 'EXTERNAL_STORAGE',
+        directory: Directory.ExternalStorage,
         path: `Movies/${rel}`,
         displayPath: `Movies/${rel}`,
       };
     case 'app-external':
       return {
-        directory: 'EXTERNAL',
+        directory: Directory.External,
         path: rel,
-        displayPath: `Android/data/.../files/${rel}`,
+        displayPath: `Android/data/ir.avabor.studio/files/${rel}`,
       };
     case 'documents':
     default:
       return {
-        directory: 'DOCUMENTS',
+        directory: Directory.Documents,
         path: rel,
         displayPath: `Documents/${rel}`,
       };
@@ -106,23 +90,20 @@ export async function downloadClipFile(
   customDirHandle?: FileSystemDirectoryHandle | null,
 ): Promise<DownloadResult> {
   const safeName = sanitizeDownloadFilename(filename);
-  const cap = (window as unknown as {Capacitor?: CapacitorGlobal}).Capacitor;
 
-  // 1. Native Android / iOS Capacitor App
-  if (cap?.isNativePlatform?.() && cap.Plugins?.Filesystem) {
-    const fs = cap.Plugins.Filesystem;
+  // 1. Native Android / iOS Capacitor App — uses official @capacitor/filesystem & @capacitor/share
+  if (Capacitor.isNativePlatform()) {
     const base64 = await blobToBase64(blob);
     const uniqueName = `${Date.now()}-${safeName}`;
 
-    // If user prefers choosing location / sharing each time
-    if (config?.mode === 'ask' && cap.Plugins.Share) {
-      const res = await fs.writeFile({
+    if (config?.mode === 'ask') {
+      const res = await Filesystem.writeFile({
         path: uniqueName,
         data: base64,
-        directory: 'CACHE',
+        directory: Directory.Cache,
         recursive: true,
       });
-      await cap.Plugins.Share.share({
+      await Share.share({
         title: safeName,
         url: res.uri,
       });
@@ -138,17 +119,16 @@ export async function downloadClipFile(
     const sub = config?.mode === 'custom' ? config.subfolder : 'AvaBor';
     const target = resolveAndroidTarget(baseDir, sub, uniqueName);
 
-    // Ensure storage permissions on Android <= 12
-    if (target.directory !== 'EXTERNAL' && fs.requestPermissions) {
+    if (target.directory !== Directory.External) {
       try {
-        await fs.requestPermissions();
+        await Filesystem.requestPermissions();
       } catch {
-        // Proceed and rely on fallback if denied
+        // Ignore on Android 11+ where Documents works via scoped access
       }
     }
 
     try {
-      await fs.writeFile({
+      await Filesystem.writeFile({
         path: target.path,
         data: base64,
         directory: target.directory,
@@ -160,60 +140,66 @@ export async function downloadClipFile(
         message: `فایل در مسیر ${target.displayPath} ذخیره شد.`,
       };
     } catch {
-      // Fallback 1: App external directory (always writable without permission)
+      // On Android 11+, ExternalStorage (Download/Music/Movies) can be restricted; try Documents first
+      if (target.directory !== Directory.Documents) {
+        try {
+          const docTarget = resolveAndroidTarget('documents', sub || 'AvaBor', uniqueName);
+          await Filesystem.writeFile({
+            path: docTarget.path,
+            data: base64,
+            directory: Directory.Documents,
+            recursive: true,
+          });
+          return {
+            ok: true,
+            method: 'capacitor-filesystem',
+            message: `فایل در مسیر ${docTarget.displayPath} ذخیره شد.`,
+          };
+        } catch {
+          // Continue to External / Share fallback
+        }
+      }
+
+      // Fallback: App external storage + Share sheet
       try {
         const extTarget = resolveAndroidTarget('app-external', sub || 'AvaBor', uniqueName);
-        await fs.writeFile({
+        await Filesystem.writeFile({
           path: extTarget.path,
           data: base64,
-          directory: extTarget.directory,
+          directory: Directory.External,
           recursive: true,
         });
-
-        // Also offer share sheet if available so user can move/save anywhere easily
-        if (cap.Plugins.Share) {
-          const cacheRes = await fs.writeFile({
-            path: uniqueName,
-            data: base64,
-            directory: 'CACHE',
-            recursive: true,
-          });
-          await cap.Plugins.Share.share({
-            title: safeName,
-            url: cacheRes.uri,
-          });
-          return {
-            ok: true,
-            method: 'capacitor-share',
-            message: `فایل در حافظه برنامه (${extTarget.displayPath}) ذخیره و پنجره اشتراک‌گذاری باز شد.`,
-          };
-        }
-
+        const cacheRes = await Filesystem.writeFile({
+          path: uniqueName,
+          data: base64,
+          directory: Directory.Cache,
+          recursive: true,
+        });
+        await Share.share({
+          title: safeName,
+          url: cacheRes.uri,
+        });
         return {
           ok: true,
-          method: 'capacitor-filesystem',
-          message: `فایل در مسیر ${extTarget.displayPath} ذخیره شد.`,
+          method: 'capacitor-share',
+          message: `فایل در حافظه برنامه (${extTarget.displayPath}) ذخیره و منوی ذخیره باز شد.`,
         };
       } catch {
-        // Fallback 2: Pure Share sheet from Cache
-        if (cap.Plugins.Share) {
-          const cacheRes = await fs.writeFile({
-            path: uniqueName,
-            data: base64,
-            directory: 'CACHE',
-            recursive: true,
-          });
-          await cap.Plugins.Share.share({
-            title: safeName,
-            url: cacheRes.uri,
-          });
-          return {
-            ok: true,
-            method: 'capacitor-share',
-            message: 'برای ذخیره در پوشه دلخواه، مسیر مورد نظر را از پنجره اشتراک‌گذاری انتخاب کنید.',
-          };
-        }
-        throw new Error('دسترسی ذخیره‌سازی در گوشی مسدود است. لطفاً دسترسی حافظه را در تنظیمات گوشی فعال کنید.');
+        const cacheRes = await Filesystem.writeFile({
+          path: uniqueName,
+          data: base64,
+          directory: Directory.Cache,
+          recursive: true,
+        });
+        await Share.share({
+          title: safeName,
+          url: cacheRes.uri,
+        });
+        return {
+          ok: true,
+          method: 'capacitor-share',
+          message: 'برای ذخیره در پوشه دلخواه، مسیر مورد نظر را از منوی اشتراک‌گذاری انتخاب کنید.',
+        };
       }
     }
   }
@@ -245,7 +231,7 @@ export async function downloadClipFile(
         };
       }
     } catch {
-      // Fall through to standard download if folder handle permission failed or inside iframe
+      // Fall through if permission denied or blocked inside iframe
     }
   }
 
@@ -271,12 +257,36 @@ export async function downloadClipFile(
         if ((err as Error)?.name === 'AbortError') {
           throw new Error('ذخیره فایل توسط شما لغو شد.');
         }
-        // SecurityError in iframe -> fall through to browser download
       }
     }
   }
 
-  // 4. Standard Browser / PWA programmatic Blob download
+  // 4. Mobile WebView / In-App Browser / Web Share fallback if standard download is blocked
+  const fileForShare = new File([blob], safeName, {
+    type: blob.type || 'application/octet-stream',
+  });
+  const isAndroidWebView = /; wv\)/i.test(navigator.userAgent);
+  if (
+    (config?.mode === 'ask' || isAndroidWebView) &&
+    typeof navigator !== 'undefined' &&
+    navigator.share &&
+    navigator.canShare?.({files: [fileForShare]})
+  ) {
+    try {
+      await navigator.share({title: safeName, files: [fileForShare]});
+      return {
+        ok: true,
+        method: 'web-share',
+        message: 'پنجره اشتراک‌گذاری و ذخیره فایل باز شد.',
+      };
+    } catch (err) {
+      if ((err as Error)?.name === 'AbortError') {
+        throw new Error('ذخیره فایل لغو شد.');
+      }
+    }
+  }
+
+  // 5. Standard Browser / PWA programmatic Blob download
   const downloadBlob = new Blob([blob], {
     type: blob.type || 'application/octet-stream',
   });
@@ -303,23 +313,22 @@ export async function downloadClipFile(
     };
   } catch {
     URL.revokeObjectURL(objectUrl);
-    throw new Error('مرورگر اجازه دانلود مستقیم نداد. از گزینه اشتراک‌گذاری استفاده کنید.');
+    throw new Error('مرورگر اجازه دانلود مستقیم نداد. از دکمه اشتراک‌گذاری استفاده کنید.');
   }
 }
 
 export async function shareClipFile(blob: Blob, filename: string): Promise<DownloadResult> {
   const safeName = sanitizeDownloadFilename(filename);
-  const cap = (window as unknown as {Capacitor?: CapacitorGlobal}).Capacitor;
 
-  if (cap?.isNativePlatform?.() && cap.Plugins?.Filesystem && cap.Plugins?.Share) {
+  if (Capacitor.isNativePlatform()) {
     const base64 = await blobToBase64(blob);
-    const res = await cap.Plugins.Filesystem.writeFile({
+    const res = await Filesystem.writeFile({
       path: `${Date.now()}-${safeName}`,
       data: base64,
-      directory: 'CACHE',
+      directory: Directory.Cache,
       recursive: true,
     });
-    await cap.Plugins.Share.share({
+    await Share.share({
       title: safeName,
       url: res.uri,
     });
@@ -348,7 +357,10 @@ export async function shareClipFile(blob: Blob, filename: string): Promise<Downl
 
 export function canShareFiles(): boolean {
   if (typeof window === 'undefined') return false;
-  const cap = (window as unknown as {Capacitor?: CapacitorGlobal}).Capacitor;
-  if (cap?.isNativePlatform?.() && cap.Plugins?.Share) return true;
-  return typeof navigator !== 'undefined' && typeof navigator.share === 'function' && typeof navigator.canShare === 'function';
+  if (Capacitor.isNativePlatform()) return true;
+  return (
+    typeof navigator !== 'undefined' &&
+    typeof navigator.share === 'function' &&
+    typeof navigator.canShare === 'function'
+  );
 }
