@@ -38,6 +38,26 @@ jobs:
           npm install --no-save --legacy-peer-deps @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6 @capacitor/filesystem@6 @capacitor/share@6
           printf '{"appId":"ir.avabor.studio","appName":"AvaBor","webDir":"dist"}\n' > capacitor.config.json
           npx cap add android
+          node -e '
+            const fs = require("fs");
+            const p = "android/app/src/main/AndroidManifest.xml";
+            let xml = fs.readFileSync(p, "utf8");
+            const perms = [
+              "<uses-permission android:name=\"android.permission.READ_EXTERNAL_STORAGE\" android:maxSdkVersion=\"32\" />",
+              "<uses-permission android:name=\"android.permission.WRITE_EXTERNAL_STORAGE\" android:maxSdkVersion=\"32\" />",
+              "<uses-permission android:name=\"android.permission.READ_MEDIA_IMAGES\" />",
+              "<uses-permission android:name=\"android.permission.READ_MEDIA_VIDEO\" />",
+              "<uses-permission android:name=\"android.permission.READ_MEDIA_AUDIO\" />"
+            ].join("\n    ");
+            if (!xml.includes("WRITE_EXTERNAL_STORAGE")) {
+              xml = xml.replace("<manifest", "<manifest");
+              xml = xml.replace("</manifest>", "    " + perms + "\n</manifest>");
+            }
+            if (!xml.includes("requestLegacyExternalStorage")) {
+              xml = xml.replace("<application", "<application android:requestLegacyExternalStorage=\"true\"");
+            }
+            fs.writeFileSync(p, xml, "utf8");
+          '
           npx cap sync android
 
       - name: Build Debug APK
